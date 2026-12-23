@@ -16,7 +16,9 @@ class AuthProvider extends ChangeNotifier {
   StreamSubscription<AuthState>? _authSub;
 
   static final Set<String> _demoEmails = buildSeedUsers()
-      .where((u) => defaultSeedPasswords.containsKey(u.id))
+      .where((u) =>
+          defaultSeedPasswords.containsKey(u.id) &&
+          u.email.toLowerCase() != 'user@admin.com')
       .map((u) => u.email.toLowerCase())
       .toSet();
 

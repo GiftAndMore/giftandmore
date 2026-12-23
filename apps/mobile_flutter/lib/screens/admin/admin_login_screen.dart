@@ -15,7 +15,7 @@ class AdminLoginScreen extends StatefulWidget {
 
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _emailCtrl = TextEditingController(text: 'user@admin.com');
-  final _passwordCtrl = TextEditingController(text: 'Admin');
+  final _passwordCtrl = TextEditingController();
   bool _loading = false;
 
   @override
@@ -27,7 +27,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
   Future<void> _handleLogin() async {
     final email = _emailCtrl.text.trim();
-    final password = _passwordCtrl.text.trim();
+    final password = _passwordCtrl.text;
     if (email.isEmpty || password.isEmpty) {
       await showFeedbackDialog(
         context,
