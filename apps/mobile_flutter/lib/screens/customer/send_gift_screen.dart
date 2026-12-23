@@ -115,23 +115,26 @@ class _SendGiftScreenState extends State<SendGiftScreen> {
     setState(() => _submitting = true);
     try {
       final cart = context.read<CartProvider>();
-      final user = context.read<AuthProvider>().currentUser;
+      final auth = context.read<AuthProvider>();
+      final user = auth.currentUser;
       final finalAmount = cart.cartTotal > 0 ? cart.cartTotal : 5000.0;
-      final remoteOrder = await SupabaseService.createOrder(
-        items: cart.items,
-        totalAmount: finalAmount,
-        recipientName: _nameCtrl.text.trim(),
-        recipientEmail: _emailCtrl.text.trim(),
-        recipientPhone: _phoneCtrl.text.trim(),
-        addressLine1: _houseCtrl.text.trim(),
-        city: _cityCtrl.text.trim(),
-        lga: _selectedLga!,
-        state: _selectedState!,
-        notes: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
-      );
-
       final String orderId;
-      if (remoteOrder != null) {
+      if (!auth.isDemoSession && SupabaseService.isReady) {
+        final remoteOrder = await SupabaseService.createOrder(
+          items: cart.items,
+          totalAmount: finalAmount,
+          recipientName: _nameCtrl.text.trim(),
+          recipientEmail: _emailCtrl.text.trim(),
+          recipientPhone: _phoneCtrl.text.trim(),
+          addressLine1: _houseCtrl.text.trim(),
+          city: _cityCtrl.text.trim(),
+          lga: _selectedLga!,
+          state: _selectedState!,
+          notes: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+        );
+        if (remoteOrder == null) {
+          throw Exception('Failed to create order.');
+        }
         orderId = remoteOrder.id;
       } else {
         final randomCode =

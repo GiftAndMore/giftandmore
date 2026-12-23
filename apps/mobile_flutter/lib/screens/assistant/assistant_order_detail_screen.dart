@@ -6,6 +6,7 @@ import 'package:gifts_and_more/models/models.dart';
 import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/curved_header.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 
@@ -32,10 +33,20 @@ class _AssistantOrderDetailScreenState
     _load();
   }
 
+  bool get _useLive =>
+      SupabaseService.isReady && !context.read<AuthProvider>().isDemoSession;
+
   Future<void> _load() async {
-    final userId = context.read<AuthProvider>().currentUser?.id;
-    final order = await MockStore.instance.getOrder(widget.id);
-    final user = userId != null ? await MockStore.instance.getUser(userId) : null;
+    final auth = context.read<AuthProvider>();
+    final userId = auth.currentUser?.id;
+    final order = _useLive
+        ? await SupabaseService.fetchOrderById(widget.id)
+        : await MockStore.instance.getOrder(widget.id);
+    final user = _useLive
+        ? (userId != null
+            ? await SupabaseService.fetchProfileById(userId)
+            : auth.currentUser)
+        : (userId != null ? await MockStore.instance.getUser(userId) : null);
     if (!mounted) return;
     setState(() {
       _order = order;
@@ -47,10 +58,40 @@ class _AssistantOrderDetailScreenState
   Future<void> _updateStatus(String nextStatus) async {
     if (_order == null) return;
     setState(() => _updating = true);
+    final note =
+        'Status updated to $nextStatus by ${_user?.fullName ?? 'Assistant'}';
+    if (_useLive) {
+      final ok = await SupabaseService.updateOrderStatus(
+        _order!.id,
+        nextStatus,
+        note: note,
+      );
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _updating = false);
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: 'Failed to update order status',
+          type: FeedbackType.error,
+        );
+        return;
+      }
+      await _load();
+      if (!mounted) return;
+      setState(() => _updating = false);
+      await showFeedbackDialog(
+        context,
+        title: 'Success',
+        message: 'Order status updated to $nextStatus',
+        type: FeedbackType.success,
+      );
+      return;
+    }
     final updated = await MockStore.instance.updateOrderStatus(
       _order!.id,
       nextStatus,
-      note: 'Status updated to $nextStatus by ${_user?.fullName ?? 'Assistant'}',
+      note: note,
     );
     if (!mounted) return;
     setState(() {

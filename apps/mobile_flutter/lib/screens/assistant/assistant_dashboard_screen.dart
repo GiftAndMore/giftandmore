@@ -6,6 +6,7 @@ import 'package:gifts_and_more/models/models.dart';
 import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/curved_header.dart';
 import 'package:gifts_and_more/widgets/smart_image.dart';
 
@@ -33,8 +34,47 @@ class _AssistantDashboardScreenState extends State<AssistantDashboardScreen> {
   }
 
   Future<void> _loadData() async {
-    final userId = context.read<AuthProvider>().currentUser?.id;
+    final auth = context.read<AuthProvider>();
+    final userId = auth.currentUser?.id;
     if (userId == null) return;
+
+    if (!auth.isDemoSession && SupabaseService.isReady) {
+      await SupabaseService.updateOwnProfile(status: 'online');
+      final results = await Future.wait<dynamic>([
+        SupabaseService.fetchProfileById(userId),
+        SupabaseService.fetchOrders(),
+        SupabaseService.fetchConversations(),
+        SupabaseService.fetchCustomRequests(),
+        SupabaseService.fetchProducts(),
+        SupabaseService.fetchAdminDashboardData(),
+      ]);
+      if (!mounted) return;
+      final user = (results[0] as AppUser?) ?? auth.currentUser;
+      final orders = (results[1] as List<OrderModel>?) ?? const <OrderModel>[];
+      final chats = (results[2] as List<ConversationModel>?) ??
+          const <ConversationModel>[];
+      final reqs = (results[3] as List<CustomRequestModel>?) ??
+          const <CustomRequestModel>[];
+      final prods =
+          (results[4] as List<StoreProduct>?) ?? const <StoreProduct>[];
+      final dash = results[5] as ({
+        DashboardKPIs kpis,
+        List<ActivityEventModel> activity,
+        List<AppUser> onlineAssistants,
+      })?;
+      setState(() {
+        _profile = user;
+        _assignedOrders = orders
+            .where((o) => o.status == 'processing' || o.status == 'confirmed')
+            .length;
+        _assignedChats = chats.where((c) => c.status != 'resolved').length;
+        _pendingRequests = reqs.where((r) => r.status == 'new').length;
+        _products = prods.length;
+        _activities = dash?.activity ?? const [];
+        _loading = false;
+      });
+      return;
+    }
 
     await MockStore.instance.setAvailability(userId, 'online');
     final results = await Future.wait([

@@ -293,7 +293,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             .from('messages')
             .insert({
               'conversation_id': convId,
-              'sender_id': senderType == 'user' ? userId : _botSenderId,
+              'sender_id': senderType == 'user' ? userId : null,
               'content': content,
               'sender_type': senderType,
             })

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/curved_header.dart';
 import 'package:gifts_and_more/widgets/smart_image.dart';
 
@@ -27,7 +30,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Future<void> _load() async {
-    final found = await MockStore.instance.getOrder(widget.id);
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final found = (!isDemo && SupabaseService.isReady)
+        ? await SupabaseService.fetchOrderById(widget.id)
+        : await MockStore.instance.getOrder(widget.id);
     if (!mounted) return;
     setState(() {
       _order = found;
@@ -47,44 +53,53 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
 
     final order = _order;
-    final displayId = (order?.id ?? widget.id).toUpperCase();
+    if (order == null) {
+      return Scaffold(
+        body: Column(
+          children: [
+            CurvedHeader(
+              radius: 20,
+              padding: const EdgeInsets.fromLTRB(8, 10, 20, 14),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                    onPressed: () => context.go('/orders'),
+                  ),
+                  const Text(
+                    'Track Order',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 22,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Expanded(
+              child: Center(child: Text('Order not found')),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final displayId = order.id.toUpperCase();
     final shortId =
         displayId.length > 10 ? displayId.substring(0, 10) : displayId;
-    final statusLabel = (order?.status ?? 'processing').toUpperCase();
-    final total = order?.totalAmount ?? 145000;
-    final dateStr =
-        order != null ? formatDateShort(order.createdAt) : '15 Feb 2026';
-
-    final items = order?.items ??
-        const [
-          OrderItem(
-            productId: 'p1',
-            productName: 'Luxury Flower Box (Red Roses)',
-            price: 85000,
-            quantity: 1,
-            image:
-                'https://images.unsplash.com/photo-1522673607200-1648832cee48?q=80&w=400',
-          ),
-          OrderItem(
-            productId: 'p3',
-            productName: 'Gourmet Chocolate Set',
-            price: 60000,
-            quantity: 1,
-            image:
-                'https://images.unsplash.com/photo-1548907040-4baa42d10919?q=80&w=400',
-          ),
-        ];
-
-    final recipientName = order?.recipientName ?? 'Sarah Adebayo';
-    final recipientPhone = order?.recipientPhone ?? '+234 812 345 6789';
-    final shippingAddress =
-        order?.shippingAddress ?? '15 Admiralty Way, Lekki Phase 1, Lagos';
-    final note =
-        order?.notes ?? 'Happy Birthday Sarah! Hope you love these.';
+    final statusLabel = order.status.toUpperCase();
+    final total = order.totalAmount;
+    final dateStr = formatDateShort(order.createdAt);
+    final items = order.items;
+    final recipientName = order.recipientName;
+    final recipientPhone = order.recipientPhone;
+    final shippingAddress = order.shippingAddress;
+    final note = order.notes ?? '';
 
     const steps = ['placed', 'confirmed', 'processing', 'shipped', 'delivered'];
-    final currentIdx = steps.indexOf((order?.status ?? 'processing').toLowerCase());
-    final resolvedIdx = currentIdx == -1 ? 2 : currentIdx;
+    final currentIdx = steps.indexOf(order.status.toLowerCase());
+    final resolvedIdx = currentIdx == -1 ? 0 : currentIdx;
     const stepLabels = [
       'Order Placed',
       'Payment Confirmed',

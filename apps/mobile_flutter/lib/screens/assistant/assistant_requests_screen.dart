@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/curved_header.dart';
 
 class AssistantRequestsScreen extends StatefulWidget {
@@ -24,7 +27,10 @@ class _AssistantRequestsScreenState extends State<AssistantRequestsScreen> {
   }
 
   Future<void> _load() async {
-    final all = await MockStore.instance.getRequests();
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final all = (!isDemo && SupabaseService.isReady)
+        ? (await SupabaseService.fetchCustomRequests() ?? [])
+        : await MockStore.instance.getRequests();
     all.sort((a, b) {
       final ad = DateTime.tryParse(a.createdAt) ?? DateTime(1970);
       final bd = DateTime.tryParse(b.createdAt) ?? DateTime(1970);
@@ -107,7 +113,10 @@ class _AssistantRequestsScreenState extends State<AssistantRequestsScreen> {
                       separatorBuilder: (_, _) => const SizedBox(height: 12),
                       itemBuilder: (_, i) {
                         final item = _requests[i];
-                        final budgetNum = num.tryParse(item.budget) ?? 0;
+                        final parsedBudget = num.tryParse(item.budget);
+                        final budgetLabel = parsedBudget != null
+                            ? formatNaira(parsedBudget)
+                            : item.budget;
                         return Card(
                           child: InkWell(
                             borderRadius: BorderRadius.circular(16),
@@ -197,7 +206,7 @@ class _AssistantRequestsScreenState extends State<AssistantRequestsScreen> {
                                           style: TextStyle(
                                               color: scheme.outline)),
                                       Text(
-                                        formatNaira(budgetNum),
+                                        budgetLabel,
                                         style: theme.textTheme.titleMedium
                                             ?.copyWith(
                                           color: scheme.primary,

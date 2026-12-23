@@ -6,6 +6,7 @@ import 'package:gifts_and_more/models/models.dart';
 import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/curved_header.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 
@@ -42,19 +43,31 @@ class _AssistantRequestDetailScreenState
   }
 
   Future<void> _load() async {
-    final userId = context.read<AuthProvider>().currentUser?.id;
-    final reqs = await MockStore.instance.getRequests();
-    final found = reqs.where((r) => r.id == widget.id).firstOrNull;
-    final user = userId != null ? await MockStore.instance.getUser(userId) : null;
+    final auth = context.read<AuthProvider>();
+    final userId = auth.currentUser?.id;
+    final useLive = !auth.isDemoSession && SupabaseService.isReady;
+    CustomRequestModel? found;
+    AppUser? user;
+    if (useLive) {
+      found = await SupabaseService.fetchCustomRequestById(widget.id);
+      user = userId != null
+          ? await SupabaseService.fetchProfileById(userId)
+          : auth.currentUser;
+    } else {
+      final reqs = await MockStore.instance.getRequests();
+      found = reqs.where((r) => r.id == widget.id).firstOrNull;
+      user = userId != null ? await MockStore.instance.getUser(userId) : null;
+    }
     if (!mounted) return;
+    final req = found;
     setState(() {
-      _request = found;
+      _request = req;
       _user = user;
-      if (found?.quoteAmount != null) {
-        _quoteAmountCtrl.text = found!.quoteAmount!.toStringAsFixed(0);
+      if (req?.quoteAmount != null) {
+        _quoteAmountCtrl.text = req!.quoteAmount!.toStringAsFixed(0);
       }
-      if (found?.quoteMessage != null) {
-        _quoteMsgCtrl.text = found!.quoteMessage!;
+      if (req?.quoteMessage != null) {
+        _quoteMsgCtrl.text = req!.quoteMessage!;
       }
       _loading = false;
     });
@@ -63,10 +76,54 @@ class _AssistantRequestDetailScreenState
   Future<void> _update(String status) async {
     if (_request == null) return;
     setState(() => _updating = true);
+    final auth = context.read<AuthProvider>();
     final amount = status == 'quoted'
         ? double.tryParse(_quoteAmountCtrl.text.trim())
         : null;
     final msg = status == 'quoted' ? _quoteMsgCtrl.text.trim() : null;
+
+    if (!auth.isDemoSession && SupabaseService.isReady) {
+      final ok = status == 'quoted' && amount != null && msg != null
+          ? await SupabaseService.sendOrderQuote(
+              orderId: _request!.id,
+              amount: amount,
+              message: msg,
+            )
+          : await SupabaseService.updateOrderStatus(
+              _request!.id,
+              status,
+              note: 'Status updated by ${_user?.fullName ?? 'Assistant'}',
+            );
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _updating = false);
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: 'Failed to update request',
+          type: FeedbackType.error,
+        );
+        return;
+      }
+      await _load();
+      if (!mounted) return;
+      setState(() => _updating = false);
+      await showFeedbackDialog(
+        context,
+        title: 'Success',
+        message: 'Request status updated to $status',
+        type: FeedbackType.success,
+        actions: [
+          FeedbackAction(
+            text: 'OK',
+            onPressed: () {
+              if (status == 'quoted' && context.canPop()) context.pop();
+            },
+          ),
+        ],
+      );
+      return;
+    }
 
     final updated = await MockStore.instance.updateRequestStatus(
       _request!.id,
@@ -121,7 +178,9 @@ class _AssistantRequestDetailScreenState
 
     final canManage =
         _user?.hasTask(AssistantTasks.manageCustomRequests) ?? false;
-    final budgetNum = num.tryParse(req.budget) ?? 0;
+    final parsedBudget = num.tryParse(req.budget);
+    final budgetLabel =
+        parsedBudget != null ? formatNaira(parsedBudget) : req.budget;
 
     return Scaffold(
       body: Column(
@@ -185,7 +244,7 @@ class _AssistantRequestDetailScreenState
                             style: theme.textTheme.labelMedium
                                 ?.copyWith(color: scheme.outline)),
                         Text(
-                          formatNaira(budgetNum),
+                          budgetLabel,
                           style: theme.textTheme.headlineSmall?.copyWith(
                             color: scheme.primary,
                             fontWeight: FontWeight.bold,

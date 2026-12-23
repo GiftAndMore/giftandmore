@@ -6,6 +6,7 @@ import 'package:gifts_and_more/models/models.dart';
 import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/smart_image.dart';
 
 class AssistantProductsScreen extends StatefulWidget {
@@ -36,9 +37,17 @@ class _AssistantProductsScreenState extends State<AssistantProductsScreen> {
   }
 
   Future<void> _load() async {
-    final userId = context.read<AuthProvider>().currentUser?.id;
-    final user = userId != null ? await MockStore.instance.getUser(userId) : null;
-    final list = await MockStore.instance.getProducts();
+    final auth = context.read<AuthProvider>();
+    final useLive = SupabaseService.isReady && !auth.isDemoSession;
+    final userId = auth.currentUser?.id;
+    final user = useLive
+        ? (userId != null
+            ? await SupabaseService.fetchProfileById(userId)
+            : auth.currentUser)
+        : (userId != null ? await MockStore.instance.getUser(userId) : null);
+    final list = useLive
+        ? (await SupabaseService.fetchProducts() ?? [])
+        : await MockStore.instance.getProducts();
     if (!mounted) return;
     setState(() {
       _products = list;

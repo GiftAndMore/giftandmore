@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 
 class AssistantLiveAgentScreen extends StatefulWidget {
   const AssistantLiveAgentScreen({super.key});
@@ -24,7 +27,10 @@ class _AssistantLiveAgentScreenState extends State<AssistantLiveAgentScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final all = await MockStore.instance.getConversations();
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final all = (!isDemo && SupabaseService.isReady)
+        ? (await SupabaseService.fetchConversations() ?? [])
+        : await MockStore.instance.getConversations();
     if (!mounted) return;
     setState(() {
       _conversations = all;

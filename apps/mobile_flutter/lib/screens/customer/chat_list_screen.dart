@@ -42,20 +42,51 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   Future<void> _fetchConversations() async {
     setState(() => _loading = true);
+    final isDemo = context.read<AuthProvider>().isDemoSession;
     final userId = _currentUserId();
     final merged = <ConversationModel>[];
 
     final client = SupabaseService.client;
-    if (client != null) {
+    if (!isDemo && client != null && client.auth.currentUser != null) {
       try {
         final data = await client
             .from('conversations')
-            .select('*')
-            .eq('user_id', userId);
+            .select('*, messages(id, sender_id, sender_type, content, created_at)')
+            .eq('user_id', userId)
+            .order('updated_at', ascending: false);
         for (final row in data) {
-          merged.add(ConversationModel.fromJson(Map<String, dynamic>.from(row)));
+          final map = Map<String, dynamic>.from(row);
+          final msgs = ((map['messages'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => ChatMessageModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+            ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          merged.add(
+            ConversationModel(
+              id: map['id']?.toString() ?? '',
+              userId: map['user_id']?.toString() ?? userId,
+              userName: _currentUserName(),
+              title: map['title']?.toString(),
+              assignedTo: map['assigned_assistant_id']?.toString(),
+              status: map['status']?.toString() ?? 'open_bot',
+              messages: msgs,
+              lastMessageAt: msgs.isNotEmpty
+                  ? msgs.last.createdAt
+                  : (map['updated_at']?.toString() ??
+                      map['created_at']?.toString() ??
+                      DateTime.now().toIso8601String()),
+              createdAt: map['created_at']?.toString(),
+              relatedOrderId: map['order_id']?.toString(),
+            ),
+          );
         }
       } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _conversations = merged;
+        _loading = false;
+      });
+      return;
     }
 
     final mockList = await MockStore.instance.getConversations();
@@ -82,11 +113,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
   }
 
   Future<void> _startNewChat() async {
+    final isDemo = context.read<AuthProvider>().isDemoSession;
     final userId = _currentUserId();
     final userName = _currentUserName();
     final client = SupabaseService.client;
 
-    if (client != null) {
+    if (!isDemo && client != null && client.auth.currentUser != null) {
       try {
         final conv = await client
             .from('conversations')
@@ -100,16 +132,23 @@ class _ChatListScreenState extends State<ChatListScreen> {
         final convId = conv['id'].toString();
         await client.from('messages').insert({
           'conversation_id': convId,
-          'sender_id': '00000000-0000-0000-0000-000000000000',
+          'sender_id': null,
           'content':
               'Hello! Welcome to our Support. How can we help you today? Please select an option below:',
           'sender_type': 'bot',
         });
         if (!mounted) return;
-        await context.push('/chat/room?conversationId=${Uri.encodeComponent(convId)}');
+        await context.push(
+            '/chat/room?conversationId=${Uri.encodeComponent(convId)}');
         _fetchConversations();
-        return;
-      } catch (_) {}
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Unable to start chat right now.')),
+          );
+        }
+      }
+      return;
     }
 
     final mockConv = await MockStore.instance.createConversation(

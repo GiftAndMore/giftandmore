@@ -6,6 +6,7 @@ import 'package:gifts_and_more/models/models.dart';
 import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 
 class AssistantChatDetailScreen extends StatefulWidget {
   final String id;
@@ -36,7 +37,10 @@ class _AssistantChatDetailScreenState extends State<AssistantChatDetailScreen> {
   }
 
   Future<void> _load() async {
-    final c = await MockStore.instance.getConversation(widget.id);
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final c = (!isDemo && SupabaseService.isReady)
+        ? await SupabaseService.fetchConversationById(widget.id)
+        : await MockStore.instance.getConversation(widget.id);
     if (!mounted) return;
     setState(() => _conv = c);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -50,17 +54,31 @@ class _AssistantChatDetailScreenState extends State<AssistantChatDetailScreen> {
     final text = _inputCtrl.text.trim();
     if (text.isEmpty || _conv == null) return;
     _inputCtrl.clear();
-    final senderId = context.read<AuthProvider>().currentUser?.id ?? 'assistant';
-    await MockStore.instance.addMessage(_conv!.id, text, senderId);
+    final auth = context.read<AuthProvider>();
+    if (!auth.isDemoSession && SupabaseService.isReady) {
+      await SupabaseService.sendConversationMessage(
+        conversationId: _conv!.id,
+        content: text,
+        senderType: 'assistant',
+      );
+    } else {
+      final senderId = auth.currentUser?.id ?? 'assistant';
+      await MockStore.instance.addMessage(_conv!.id, text, senderId);
+    }
     await _load();
   }
 
   Future<void> _resolve() async {
     if (_conv == null) return;
-    await MockStore.instance.updateConversation(
-      _conv!.id,
-      (c) => c.copyWith(status: 'resolved'),
-    );
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    if (!isDemo && SupabaseService.isReady) {
+      await SupabaseService.resolveConversation(_conv!.id);
+    } else {
+      await MockStore.instance.updateConversation(
+        _conv!.id,
+        (c) => c.copyWith(status: 'resolved'),
+      );
+    }
     await _load();
   }
 

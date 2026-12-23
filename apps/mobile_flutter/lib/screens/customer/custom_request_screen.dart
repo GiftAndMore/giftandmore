@@ -54,32 +54,25 @@ class _CustomRequestScreenState extends State<CustomRequestScreen> {
         'New Custom Request:\nPurpose: $purpose\nBudget: ₦$minB - ₦$maxB\nDetails: $details';
 
     try {
-      if (client != null) {
-        final conv = await client
-            .from('conversations')
-            .insert({
-              'user_id': userId,
-              'type': 'support',
-              'title': 'Custom Request - $purpose',
-            })
-            .select()
-            .single();
-        final convId = conv['id'].toString();
-        await client.from('messages').insert({
-          'conversation_id': convId,
-          'sender_id': userId,
-          'content': requestText,
-          'sender_type': 'user',
-        });
-        await client.from('messages').insert({
-          'conversation_id': convId,
-          'sender_id': '00000000-0000-0000-0000-000000000000',
-          'content':
-              "We've received your custom request! An agent will review it and get back to you shortly. In the meantime, feel free to add more details or select an option below:",
-          'sender_type': 'bot',
-        });
+      final isDemo = context.read<AuthProvider>().isDemoSession;
+      if (!isDemo && client != null && supaUser != null) {
+        final convId = await SupabaseService.createCustomRequest(
+          purpose: purpose,
+          budgetMin: double.tryParse(minB) ?? 0,
+          budgetMax: double.tryParse(maxB) ?? 0,
+          details: details,
+        );
         if (!mounted) return;
         setState(() => _submitting = false);
+        if (convId == null) {
+          await showFeedbackDialog(
+            context,
+            title: 'Error',
+            message: 'Unable to submit custom request.',
+            type: FeedbackType.error,
+          );
+          return;
+        }
         await showFeedbackDialog(
           context,
           title: 'Request Sent',

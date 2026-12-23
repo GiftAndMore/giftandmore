@@ -833,6 +833,90 @@ class SupabaseService {
     }
   }
 
+  static Future<bool> updateOwnProfile({
+    String? fullName,
+    String? avatarUrl,
+    String? status,
+  }) async {
+    final c = client;
+    final supaUser = c?.auth.currentUser;
+    if (c == null || supaUser == null) return false;
+    try {
+      await c.from('profiles').update({
+        'updated_at': DateTime.now().toIso8601String(),
+        'full_name': ?fullName,
+        'avatar_url': ?avatarUrl,
+        'status': ?status,
+      }).eq('id', supaUser.id);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String?> createCustomRequest({
+    required String purpose,
+    required double budgetMin,
+    required double budgetMax,
+    required String details,
+  }) async {
+    final c = client;
+    final supaUser = c?.auth.currentUser;
+    if (c == null || supaUser == null) return null;
+    try {
+      final orderRow = await c
+          .from('orders')
+          .insert({
+            'user_id': supaUser.id,
+            'total_amount': budgetMax,
+            'status': 'new',
+            'payment_status': 'unpaid',
+            'order_kind': 'custom_request',
+            'custom_request': details,
+          })
+          .select('id')
+          .single();
+      final orderId = orderRow['id'].toString();
+
+      await c.from('custom_requests').insert({
+        'order_id': orderId,
+        'budget_min': budgetMin,
+        'budget_max': budgetMax,
+        'details': 'Purpose: $purpose\n$details',
+      });
+
+      final conv = await c
+          .from('conversations')
+          .insert({
+            'user_id': supaUser.id,
+            'type': 'support',
+            'order_id': orderId,
+            'title': 'Custom Request - $purpose',
+          })
+          .select('id')
+          .single();
+      final convId = conv['id'].toString();
+
+      await c.from('messages').insert({
+        'conversation_id': convId,
+        'sender_id': supaUser.id,
+        'sender_type': 'user',
+        'content':
+            'New Custom Request:\nPurpose: $purpose\nBudget: ₦${budgetMin.toStringAsFixed(0)} - ₦${budgetMax.toStringAsFixed(0)}\nDetails: $details',
+      });
+      await c.from('messages').insert({
+        'conversation_id': convId,
+        'sender_id': null,
+        'sender_type': 'bot',
+        'content':
+            "We've received your custom request! An agent will review it and get back to you shortly.",
+      });
+      return convId;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<AppUser?> updateProfileAdmin({
     required String id,
     UserRole? role,

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/providers/theme_provider.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/curved_header.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 import 'package:gifts_and_more/widgets/smart_image.dart';
@@ -45,12 +46,33 @@ class _AssistantProfileScreenState extends State<AssistantProfileScreen> {
   }
 
   Future<void> _pickAvatar() async {
+    final auth = context.read<AuthProvider>();
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
       imageQuality: 80,
     );
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
+    if (!auth.isDemoSession && SupabaseService.isReady) {
+      final url = await SupabaseService.uploadStoreImage(
+        bytes,
+        folder: 'avatars',
+        ext: picked.name.split('.').lastOrNull ?? 'jpg',
+        contentType: picked.mimeType ?? 'image/jpeg',
+      );
+      if (!mounted) return;
+      if (url != null) {
+        setState(() => _avatar = url);
+      } else {
+        await showFeedbackDialog(
+          context,
+          title: 'Upload Failed',
+          message: 'Could not upload avatar.',
+          type: FeedbackType.error,
+        );
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() => _avatar = 'data:image/jpeg;base64,${base64Encode(bytes)}');
   }
@@ -60,6 +82,33 @@ class _AssistantProfileScreenState extends State<AssistantProfileScreen> {
     final id = auth.currentUser?.id;
     if (id == null) return;
     setState(() => _saving = true);
+    if (!auth.isDemoSession && SupabaseService.isReady) {
+      final ok = await SupabaseService.updateOwnProfile(
+        fullName: _nameCtrl.text.trim(),
+        avatarUrl: _avatar.isEmpty ? null : _avatar,
+      );
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _saving = false);
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: 'Failed to update profile',
+          type: FeedbackType.error,
+        );
+        return;
+      }
+      await auth.refreshUser();
+      if (!mounted) return;
+      setState(() => _saving = false);
+      await showFeedbackDialog(
+        context,
+        title: 'Success',
+        message: 'Profile updated successfully',
+        type: FeedbackType.success,
+      );
+      return;
+    }
     await MockStore.instance.updateUser(
       id,
       (u) => u.copyWith(fullName: _nameCtrl.text.trim(), avatar: _avatar),

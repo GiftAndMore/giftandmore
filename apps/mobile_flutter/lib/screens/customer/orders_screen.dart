@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/curved_header.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -25,7 +28,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Future<void> _loadOrders() async {
     setState(() => _loading = true);
-    final data = await MockStore.instance.getOrders();
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final data = (!isDemo && SupabaseService.isReady)
+        ? (await SupabaseService.fetchOrders() ?? [])
+        : await MockStore.instance.getOrders();
     data.sort((a, b) {
       final ad = DateTime.tryParse(a.createdAt) ?? DateTime(1970);
       final bd = DateTime.tryParse(b.createdAt) ?? DateTime(1970);

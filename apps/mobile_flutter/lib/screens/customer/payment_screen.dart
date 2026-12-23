@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/providers/cart_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
@@ -30,17 +31,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Future<void> _handlePayment() async {
     setState(() => _loading = true);
     try {
+      final isDemo = context.read<AuthProvider>().isDemoSession;
       final client = SupabaseService.client;
-      if (client != null) {
+      if (!isDemo && client != null && client.auth.currentUser != null) {
         final intentRes = await client.functions.invoke(
           'create_payment_intent',
           body: {
             'order_id': widget.orderId,
             'amount': widget.amount,
-            'provider': 'mock',
+            'provider': _paymentMethod,
           },
         );
-        await Future.delayed(const Duration(seconds: 2));
         final intentData = intentRes.data;
         if (intentData is Map && intentData['paymentId'] != null) {
           await client.functions.invoke(
@@ -50,11 +51,27 @@ class _PaymentScreenState extends State<PaymentScreen> {
               'status': 'succeeded',
             },
           );
+          if (!mounted) return;
+          context.read<CartProvider>().clearCart();
+          setState(() => _loading = false);
+          await showFeedbackDialog(
+            context,
+            title: 'Success',
+            message: 'Payment confirmed!',
+            type: FeedbackType.success,
+            actions: [
+              FeedbackAction(
+                text: 'Track Order',
+                onPressed: () => context.go('/orders/${widget.orderId}'),
+              ),
+            ],
+          );
+          return;
         }
-      } else {
-        await Future.delayed(const Duration(seconds: 2));
+        throw Exception('Payment gateway is not configured yet.');
       }
 
+      await Future.delayed(const Duration(seconds: 2));
       await MockStore.instance.updateOrderStatus(
         widget.orderId,
         'confirmed',
