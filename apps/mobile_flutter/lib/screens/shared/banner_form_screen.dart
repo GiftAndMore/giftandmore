@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 import 'package:gifts_and_more/widgets/smart_image.dart';
 
@@ -50,9 +53,14 @@ class _BannerFormScreenState extends State<BannerFormScreen> {
     super.dispose();
   }
 
+  bool get _useLive =>
+      SupabaseService.isReady && !context.read<AuthProvider>().isDemoSession;
+
   Future<void> _loadBanner() async {
     setState(() => _loading = true);
-    final found = await MockStore.instance.getBanner(widget.bannerId!);
+    final found = _useLive
+        ? await SupabaseService.fetchBannerById(widget.bannerId!)
+        : await MockStore.instance.getBanner(widget.bannerId!);
     if (!mounted) return;
     if (found == null) {
       setState(() => _loading = false);
@@ -84,6 +92,26 @@ class _BannerFormScreenState extends State<BannerFormScreen> {
     );
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
+    if (_useLive) {
+      final url = await SupabaseService.uploadStoreImage(
+        bytes,
+        folder: 'banners',
+        ext: picked.name.split('.').lastOrNull ?? 'jpg',
+        contentType: picked.mimeType ?? 'image/jpeg',
+      );
+      if (!mounted) return;
+      if (url == null) {
+        await showFeedbackDialog(
+          context,
+          title: 'Upload Failed',
+          message: 'Could not upload image.',
+          type: FeedbackType.error,
+        );
+        return;
+      }
+      setState(() => _image = url);
+      return;
+    }
     final dataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
     if (!mounted) return;
     setState(() => _image = dataUri);
@@ -113,6 +141,34 @@ class _BannerFormScreenState extends State<BannerFormScreen> {
     setState(() => _saving = true);
     try {
       final link = _linkCtrl.text.trim();
+      if (_useLive) {
+        final payload = BannerModel(
+          id: _existing?.id ?? '',
+          title: title,
+          subtitle: _subtitleCtrl.text.trim(),
+          image: _image,
+          ctaLink: link,
+          linkTarget: link,
+          isActive: _isActive,
+          sortOrder: _existing?.sortOrder ?? 0,
+        );
+        if (_isEdit && _existing != null) {
+          await SupabaseService.updateBanner(payload);
+        } else {
+          await SupabaseService.createBanner(payload);
+        }
+        if (!mounted) return;
+        await showFeedbackDialog(
+          context,
+          title: 'Success',
+          message: _isEdit ? 'Banner updated' : 'Banner created',
+          type: FeedbackType.success,
+          actions: _isEdit
+              ? null
+              : [FeedbackAction(text: 'OK', onPressed: () => context.pop())],
+        );
+        return;
+      }
       if (_isEdit && _existing != null) {
         await MockStore.instance.updateBanner(
           _existing!.id,
@@ -179,8 +235,23 @@ class _BannerFormScreenState extends State<BannerFormScreen> {
       destructive: true,
     );
     if (!confirmed || !mounted) return;
-    await MockStore.instance.deleteBanner(_existing!.id);
-    if (mounted) context.pop();
+    try {
+      if (_useLive) {
+        await SupabaseService.deleteBanner(_existing!.id);
+      } else {
+        await MockStore.instance.deleteBanner(_existing!.id);
+      }
+      if (mounted) context.pop();
+    } catch (_) {
+      if (mounted) {
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: 'Failed to delete banner',
+          type: FeedbackType.error,
+        );
+      }
+    }
   }
 
   @override

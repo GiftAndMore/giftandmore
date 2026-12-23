@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 
 class AdminRequestDetailScreen extends StatefulWidget {
@@ -37,8 +40,14 @@ class _AdminRequestDetailScreenState extends State<AdminRequestDetailScreen> {
   }
 
   Future<void> _load() async {
-    final list = await MockStore.instance.getRequests();
-    final found = list.where((r) => r.id == widget.id).firstOrNull;
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    CustomRequestModel? found;
+    if (!isDemo && SupabaseService.isReady) {
+      found = await SupabaseService.fetchCustomRequestById(widget.id);
+    } else {
+      final list = await MockStore.instance.getRequests();
+      found = list.where((r) => r.id == widget.id).firstOrNull;
+    }
     if (!mounted) return;
     if (found == null) {
       setState(() => _loading = false);
@@ -51,10 +60,11 @@ class _AdminRequestDetailScreenState extends State<AdminRequestDetailScreen> {
       );
       return;
     }
+    final req = found;
     setState(() {
-      _req = found;
-      _amountCtrl.text = found.quoteAmount?.toStringAsFixed(0) ?? '';
-      _messageCtrl.text = found.quoteMessage ?? '';
+      _req = req;
+      _amountCtrl.text = req.quoteAmount?.toStringAsFixed(0) ?? '';
+      _messageCtrl.text = req.quoteMessage ?? '';
       _loading = false;
     });
   }
@@ -62,20 +72,39 @@ class _AdminRequestDetailScreenState extends State<AdminRequestDetailScreen> {
   Future<void> _sendQuote() async {
     final amountText = _amountCtrl.text.trim();
     final msg = _messageCtrl.text.trim();
-    if (amountText.isEmpty || msg.isEmpty) {
+    final parsed = double.tryParse(amountText);
+    if (parsed == null || parsed <= 0 || msg.isEmpty) {
       await showFeedbackDialog(
         context,
         title: 'Error',
-        message: 'Amount and Message are required',
+        message: 'Valid amount and message are required',
         type: FeedbackType.error,
       );
       return;
     }
     setState(() => _sending = true);
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    if (!isDemo && SupabaseService.isReady) {
+      final ok = await SupabaseService.sendOrderQuote(
+        orderId: _req!.id,
+        amount: parsed,
+        message: msg,
+      );
+      if (!mounted) return;
+      setState(() => _sending = false);
+      await showFeedbackDialog(
+        context,
+        title: ok ? 'Success' : 'Error',
+        message: ok ? 'Quote sent successfully' : 'Failed to send quote',
+        type: ok ? FeedbackType.success : FeedbackType.error,
+      );
+      if (ok) _load();
+      return;
+    }
     await MockStore.instance.updateRequestStatus(
       _req!.id,
       'quoted',
-      quoteAmount: double.tryParse(amountText),
+      quoteAmount: parsed,
       quoteMessage: msg,
     );
     if (!mounted) return;

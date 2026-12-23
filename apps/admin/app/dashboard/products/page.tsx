@@ -9,6 +9,7 @@ type ProductRow = {
   name: string;
   price: number;
   description: string | null;
+  image_urls: string[] | null;
 };
 
 export default function ProductsPage() {
@@ -19,11 +20,11 @@ export default function ProductsPage() {
     const supabase = createClient();
     supabase
       .from('products')
-      .select('id, name, price, description')
+      .select('id, name, price, description, image_urls')
       .order('created_at', { ascending: false })
       .then(({ data, error: fetchError }) => {
         if (fetchError) setError(fetchError.message);
-        if (data) setProducts(data);
+        if (data) setProducts(data as ProductRow[]);
       });
   }, []);
 
@@ -59,7 +60,7 @@ export default function ProductsPage() {
           <thead className="bg-gray-50">
             <tr>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                Name
+                Product
               </th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                 Price
@@ -70,28 +71,47 @@ export default function ProductsPage() {
             </tr>
           </thead>
           <tbody className="bg-white divide-y divide-gray-200">
-            {products.map((product) => (
-              <tr key={product.id}>
-                <td className="px-6 py-4 whitespace-nowrap">{product.name}</td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  ₦{Number(product.price).toLocaleString()}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                  <Link
-                    href={`/dashboard/products/${product.id}`}
-                    className="text-blue-600 hover:text-blue-900"
-                  >
-                    Edit
-                  </Link>
-                  <button
-                    onClick={() => deleteProduct(product.id)}
-                    className="text-red-600 hover:text-red-900 ml-4"
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {products.map((product) => {
+              const firstImg = product.image_urls?.[0];
+              const isRemote =
+                firstImg &&
+                (firstImg.startsWith('http://') ||
+                  firstImg.startsWith('https://'));
+              return (
+                <tr key={product.id}>
+                  <td className="px-6 py-4 whitespace-nowrap flex items-center gap-3">
+                    {isRemote ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={firstImg}
+                        alt={product.name}
+                        className="w-10 h-10 rounded object-cover"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded bg-gray-100" />
+                    )}
+                    <span>{product.name}</span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    ₦{Number(product.price).toLocaleString()}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                    <Link
+                      href={`/dashboard/products/${product.id}`}
+                      className="text-blue-600 hover:text-blue-900"
+                    >
+                      Edit
+                    </Link>
+                    <button
+                      onClick={() => deleteProduct(product.id)}
+                      className="text-red-600 hover:text-red-900 ml-4"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

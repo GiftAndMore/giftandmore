@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/smart_image.dart';
 
 class AdminProductsScreen extends StatefulWidget {
@@ -32,7 +35,10 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   }
 
   Future<void> _load() async {
-    final list = await MockStore.instance.getProducts();
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final list = (!isDemo && SupabaseService.isReady)
+        ? (await SupabaseService.fetchProducts() ?? [])
+        : await MockStore.instance.getProducts();
     if (!mounted) return;
     setState(() {
       _products = list;

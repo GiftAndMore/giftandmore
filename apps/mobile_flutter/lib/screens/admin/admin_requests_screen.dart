@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 
 class AdminRequestsScreen extends StatefulWidget {
   const AdminRequestsScreen({super.key});
@@ -23,7 +26,10 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
   }
 
   Future<void> _load() async {
-    final data = await MockStore.instance.getRequests();
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final data = (!isDemo && SupabaseService.isReady)
+        ? (await SupabaseService.fetchCustomRequests() ?? [])
+        : await MockStore.instance.getRequests();
     data.sort((a, b) {
       final ad = DateTime.tryParse(a.createdAt) ?? DateTime(1970);
       final bd = DateTime.tryParse(b.createdAt) ?? DateTime(1970);

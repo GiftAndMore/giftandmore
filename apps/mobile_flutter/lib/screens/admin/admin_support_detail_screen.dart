@@ -6,6 +6,7 @@ import 'package:gifts_and_more/models/models.dart';
 import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 
 class AdminSupportDetailScreen extends StatefulWidget {
@@ -40,13 +41,25 @@ class _AdminSupportDetailScreenState extends State<AdminSupportDetailScreen> {
   }
 
   Future<void> _load() async {
-    final results = await Future.wait([
-      MockStore.instance.getConversation(widget.id),
-      MockStore.instance.getUsers(),
-    ]);
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    ConversationModel? conv;
+    List<AppUser> users;
+    if (!isDemo && SupabaseService.isReady) {
+      final results = await Future.wait([
+        SupabaseService.fetchConversationById(widget.id),
+        SupabaseService.fetchProfiles(),
+      ]);
+      conv = results[0] as ConversationModel?;
+      users = (results[1] as List<AppUser>?) ?? [];
+    } else {
+      final results = await Future.wait([
+        MockStore.instance.getConversation(widget.id),
+        MockStore.instance.getUsers(),
+      ]);
+      conv = results[0] as ConversationModel?;
+      users = results[1] as List<AppUser>;
+    }
     if (!mounted) return;
-    final conv = results[0] as ConversationModel?;
-    final users = results[1] as List<AppUser>;
     if (conv == null) {
       setState(() => _loading = false);
       await showFeedbackDialog(
@@ -76,6 +89,29 @@ class _AdminSupportDetailScreenState extends State<AdminSupportDetailScreen> {
     final text = _msgCtrl.text.trim();
     if (text.isEmpty || _conv == null) return;
     setState(() => _sending = true);
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    if (!isDemo && SupabaseService.isReady) {
+      final ok = await SupabaseService.sendConversationMessage(
+        conversationId: _conv!.id,
+        content: text,
+        senderType: 'admin',
+      );
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _sending = false);
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: 'Failed to send message',
+          type: FeedbackType.error,
+        );
+        return;
+      }
+      _msgCtrl.clear();
+      setState(() => _sending = false);
+      await _load();
+      return;
+    }
     await MockStore.instance.addMessage(_conv!.id, text, 'admin');
     _msgCtrl.clear();
     if (!mounted) return;
@@ -85,6 +121,22 @@ class _AdminSupportDetailScreenState extends State<AdminSupportDetailScreen> {
 
   Future<void> _assign(String assistantId) async {
     if (_conv == null) return;
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    if (!isDemo && SupabaseService.isReady) {
+      final ok = await SupabaseService.assignConversation(
+        conversationId: _conv!.id,
+        assistantId: assistantId,
+      );
+      if (!mounted) return;
+      await showFeedbackDialog(
+        context,
+        title: ok ? 'Success' : 'Error',
+        message: ok ? 'Conversation assigned' : 'Failed to assign conversation',
+        type: ok ? FeedbackType.success : FeedbackType.error,
+      );
+      if (ok) await _load();
+      return;
+    }
     final updated = await MockStore.instance.updateConversation(
       _conv!.id,
       (c) => c.copyWith(assignedTo: assistantId, status: 'assigned'),
@@ -101,10 +153,15 @@ class _AdminSupportDetailScreenState extends State<AdminSupportDetailScreen> {
 
   Future<void> _resolve() async {
     if (_conv == null) return;
-    await MockStore.instance.updateConversation(
-      _conv!.id,
-      (c) => c.copyWith(status: 'resolved'),
-    );
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    if (!isDemo && SupabaseService.isReady) {
+      await SupabaseService.resolveConversation(_conv!.id);
+    } else {
+      await MockStore.instance.updateConversation(
+        _conv!.id,
+        (c) => c.copyWith(status: 'resolved'),
+      );
+    }
     await _load();
   }
 

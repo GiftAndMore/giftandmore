@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 
 class AdminOrderDetailScreen extends StatefulWidget {
@@ -34,7 +37,10 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   }
 
   Future<void> _load() async {
-    final data = await MockStore.instance.getOrder(widget.id);
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final data = (!isDemo && SupabaseService.isReady)
+        ? await SupabaseService.fetchOrderById(widget.id)
+        : await MockStore.instance.getOrder(widget.id);
     if (!mounted) return;
     setState(() {
       _order = data;
@@ -44,6 +50,33 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
 
   Future<void> _updateStatus(String status) async {
     if (_order == null) return;
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    if (!isDemo && SupabaseService.isReady) {
+      final ok = await SupabaseService.updateOrderStatus(
+        _order!.id,
+        status,
+        note: 'Admin update',
+      );
+      if (!mounted) return;
+      if (!ok) {
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: 'Failed to update order status',
+          type: FeedbackType.error,
+        );
+        return;
+      }
+      await _load();
+      if (!mounted) return;
+      await showFeedbackDialog(
+        context,
+        title: 'Success',
+        message: 'Order status updated to $status',
+        type: FeedbackType.success,
+      );
+      return;
+    }
     final updated = await MockStore.instance
         .updateOrderStatus(_order!.id, status, note: 'Admin update');
     if (!mounted) return;

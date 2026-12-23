@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:gifts_and_more/models/models.dart';
 import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 import 'package:gifts_and_more/widgets/smart_image.dart';
 
@@ -63,7 +64,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   String _gender = 'Unisex';
   String _startDate = '';
   String _endDate = '';
-  List<String> _images = ['https://picsum.photos/300'];
+  List<String> _images = [];
   List<String> _colors = [];
   List<String> _selectedSizes = [];
   String _sizeType = 'Standard';
@@ -89,13 +90,18 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     super.dispose();
   }
 
+  bool get _useLive =>
+      SupabaseService.isReady && !context.read<AuthProvider>().isDemoSession;
+
   Future<void> _loadProduct() async {
     setState(() => _loading = true);
     final auth = context.read<AuthProvider>();
-    final data = await MockStore.instance.getProduct(widget.productId!);
-    final currentUser = auth.currentUser != null
+    final data = _useLive
+        ? await SupabaseService.fetchProductById(widget.productId!)
+        : await MockStore.instance.getProduct(widget.productId!);
+    final currentUser = (!_useLive && auth.currentUser != null)
         ? await MockStore.instance.getUser(auth.currentUser!.id)
-        : null;
+        : auth.currentUser;
 
     if (!mounted) return;
     _canEdit = auth.isAdmin ||
@@ -143,6 +149,26 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     );
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
+    if (_useLive) {
+      final url = await SupabaseService.uploadStoreImage(
+        bytes,
+        folder: 'products',
+        ext: picked.name.split('.').lastOrNull ?? 'jpg',
+        contentType: picked.mimeType ?? 'image/jpeg',
+      );
+      if (!mounted) return;
+      if (url == null) {
+        await showFeedbackDialog(
+          context,
+          title: 'Upload Failed',
+          message: 'Could not upload image.',
+          type: FeedbackType.error,
+        );
+        return;
+      }
+      setState(() => _images.add(url));
+      return;
+    }
     final uri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
     if (!mounted) return;
     setState(() => _images.add(uri));
@@ -215,6 +241,38 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     try {
       final price = double.tryParse(priceText) ?? 0;
       final stock = int.tryParse(_stockCtrl.text.trim()) ?? 0;
+      if (_useLive) {
+        final payload = StoreProduct(
+          id: _existing?.id ?? '',
+          name: name,
+          description: _descCtrl.text.trim(),
+          price: price,
+          categories: _categories,
+          gender: _gender,
+          stock: stock,
+          images: _images,
+          colors: _colors,
+          sizes: _selectedSizes,
+        );
+        if (_isEdit && _existing != null) {
+          await SupabaseService.updateProduct(payload);
+        } else {
+          await SupabaseService.createProduct(payload);
+        }
+        if (!mounted) return;
+        await showFeedbackDialog(
+          context,
+          title: 'Success',
+          message: _isEdit
+              ? 'Product updated successfully'
+              : 'Product created successfully',
+          type: FeedbackType.success,
+          actions: _isEdit
+              ? null
+              : [FeedbackAction(text: 'OK', onPressed: () => context.pop())],
+        );
+        return;
+      }
       if (_isEdit && _existing != null) {
         await MockStore.instance.updateProduct(
           _existing!.id,
@@ -295,8 +353,23 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       destructive: true,
     );
     if (!confirmed || !mounted) return;
-    await MockStore.instance.deleteProduct(_existing!.id);
-    if (mounted) context.pop();
+    try {
+      if (_useLive) {
+        await SupabaseService.deleteProduct(_existing!.id);
+      } else {
+        await MockStore.instance.deleteProduct(_existing!.id);
+      }
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) {
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: 'Failed to delete product',
+          type: FeedbackType.error,
+        );
+      }
+    }
   }
 
   @override

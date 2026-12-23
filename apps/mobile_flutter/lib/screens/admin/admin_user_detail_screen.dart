@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 
 class AdminUserDetailScreen extends StatefulWidget {
@@ -26,8 +29,13 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
     _load();
   }
 
+  bool get _useLive =>
+      SupabaseService.isReady && !context.read<AuthProvider>().isDemoSession;
+
   Future<void> _load() async {
-    final data = await MockStore.instance.getUser(widget.id);
+    final data = _useLive
+        ? await SupabaseService.fetchProfileById(widget.id)
+        : await MockStore.instance.getUser(widget.id);
     if (!mounted) return;
     if (data == null) {
       setState(() => _loading = false);
@@ -46,17 +54,94 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
     });
   }
 
+  Future<void> _updateRole(UserRole newRole) async {
+    if (_user == null) return;
+    setState(() => _busy = true);
+    try {
+      AppUser? updated;
+      if (_useLive) {
+        updated = await SupabaseService.updateProfileAdmin(
+          id: _user!.id,
+          role: newRole,
+          assistantEnabled: newRole == UserRole.assistant ? true : null,
+        );
+      } else {
+        updated = await MockStore.instance
+            .updateUser(_user!.id, (u) => u.copyWith(role: newRole));
+      }
+      if (!mounted) return;
+      setState(() => _user = updated ?? _user);
+    } catch (e) {
+      if (mounted) {
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: e.toString(),
+          type: FeedbackType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleBanned() async {
+    if (_user == null) return;
+    setState(() => _busy = true);
+    try {
+      final next = !_user!.isBanned;
+      final updated = _useLive
+          ? await SupabaseService.updateProfileAdmin(
+              id: _user!.id,
+              isBanned: next,
+            )
+          : await MockStore.instance
+              .updateUser(_user!.id, (u) => u.copyWith(isBanned: next));
+      if (!mounted) return;
+      setState(() => _user = updated ?? _user);
+    } catch (e) {
+      if (mounted) {
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: e.toString(),
+          type: FeedbackType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _toggleEnabled() async {
     if (_user == null) return;
     setState(() => _busy = true);
-    await MockStore.instance
-        .toggleAssistantStatus(_user!.id, !_user!.assistantEnabled);
-    final updated = await MockStore.instance.getUser(_user!.id);
-    if (!mounted) return;
-    setState(() {
-      _user = updated ?? _user;
-      _busy = false;
-    });
+    try {
+      final next = !_user!.assistantEnabled;
+      AppUser? updated;
+      if (_useLive) {
+        updated = await SupabaseService.updateProfileAdmin(
+          id: _user!.id,
+          assistantEnabled: next,
+        );
+      } else {
+        await MockStore.instance.toggleAssistantStatus(_user!.id, next);
+        updated = await MockStore.instance.getUser(_user!.id);
+      }
+      if (!mounted) return;
+      setState(() => _user = updated ?? _user);
+    } catch (e) {
+      if (mounted) {
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: e.toString(),
+          type: FeedbackType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _toggleTask(String task) async {
@@ -68,17 +153,41 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
     } else {
       tasks.add(task);
     }
-    final updated = await MockStore.instance
-        .updateUser(_user!.id, (u) => u.copyWith(assistantTasks: tasks));
-    if (!mounted) return;
-    setState(() {
-      _user = updated ?? _user;
-      _busy = false;
-    });
+    try {
+      final updated = _useLive
+          ? await SupabaseService.updateProfileAdmin(
+              id: _user!.id,
+              assistantTasks: tasks,
+            )
+          : await MockStore.instance
+              .updateUser(_user!.id, (u) => u.copyWith(assistantTasks: tasks));
+      if (!mounted) return;
+      setState(() => _user = updated ?? _user);
+    } catch (e) {
+      if (mounted) {
+        await showFeedbackDialog(
+          context,
+          title: 'Error',
+          message: e.toString(),
+          type: FeedbackType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _resetPassword() async {
     if (_user == null) return;
+    if (_useLive) {
+      await showFeedbackDialog(
+        context,
+        title: 'Unavailable',
+        message: 'Use Supabase Auth password reset for live accounts.',
+        type: FeedbackType.info,
+      );
+      return;
+    }
     final confirmed = await showConfirmDialog(
       context,
       title: 'Reset Password',
@@ -123,6 +232,15 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
 
   Future<void> _deleteUser() async {
     if (_user == null) return;
+    if (_useLive) {
+      await showFeedbackDialog(
+        context,
+        title: 'Unavailable',
+        message: 'Deploy the admin_delete_user Edge Function to delete live accounts.',
+        type: FeedbackType.info,
+      );
+      return;
+    }
     final confirmed = await showConfirmDialog(
       context,
       title: 'Delete Account',
@@ -245,7 +363,19 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
                   ),
                 ],
                 const SizedBox(height: 8),
-                Chip(label: Text(user.role.value.toUpperCase())),
+                PopupMenuButton<UserRole>(
+                  onSelected: _busy ? null : _updateRole,
+                  itemBuilder: (_) => UserRole.values
+                      .map((r) => PopupMenuItem(
+                            value: r,
+                            child: Text(r.value.toUpperCase()),
+                          ))
+                      .toList(),
+                  child: Chip(
+                    avatar: const Icon(Icons.edit, size: 16),
+                    label: Text(user.role.value.toUpperCase()),
+                  ),
+                ),
               ],
             ),
           ),
@@ -262,6 +392,12 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
                   'Status',
                   user.isBanned ? 'Banned' : 'Active',
                   valueColor: user.isBanned ? scheme.error : scheme.primary,
+                ),
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('Banned'),
+                  value: user.isBanned,
+                  onChanged: _busy ? null : (_) => _toggleBanned(),
                 ),
                 if (isAsst) ...[
                   const Divider(),

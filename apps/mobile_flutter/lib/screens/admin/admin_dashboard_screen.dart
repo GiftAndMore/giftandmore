@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -25,6 +28,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _loadData() async {
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    if (!isDemo && SupabaseService.isReady) {
+      final live = await SupabaseService.fetchAdminDashboardData();
+      if (!mounted) return;
+      if (live != null) {
+        setState(() {
+          _kpis = live.kpis;
+          _activity = live.activity;
+          _onlineAssistants = live.onlineAssistants;
+          _loading = false;
+        });
+        return;
+      }
+    }
     final results = await Future.wait([
       MockStore.instance.getKPIs(),
       MockStore.instance.getActivity(),

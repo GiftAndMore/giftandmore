@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/formatters.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 
 class AdminUsersScreen extends StatefulWidget {
   const AdminUsersScreen({super.key});
@@ -32,7 +35,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   }
 
   Future<void> _load() async {
-    final data = await MockStore.instance.getUsers();
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    final data = (!isDemo && SupabaseService.isReady)
+        ? (await SupabaseService.fetchProfiles() ?? [])
+        : await MockStore.instance.getUsers();
     if (!mounted) return;
     setState(() {
       _users = data;

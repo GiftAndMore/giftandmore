@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:gifts_and_more/models/models.dart';
+import 'package:gifts_and_more/providers/auth_provider.dart';
 import 'package:gifts_and_more/services/mock_store.dart';
+import 'package:gifts_and_more/services/supabase_service.dart';
 import 'package:gifts_and_more/widgets/feedback_dialog.dart';
 
 class AdminCreateAssistantScreen extends StatefulWidget {
@@ -69,6 +72,18 @@ class _AdminCreateAssistantScreenState
     }
 
     setState(() => _loading = true);
+    final isDemo = context.read<AuthProvider>().isDemoSession;
+    if (!isDemo && SupabaseService.isReady) {
+      setState(() => _loading = false);
+      await showFeedbackDialog(
+        context,
+        title: 'Live Account Creation',
+        message:
+            'Have the user sign up first, then promote them to Assistant from User Details.',
+        type: FeedbackType.info,
+      );
+      return;
+    }
     await MockStore.instance.createAssistant(
       email: email,
       fullName: name,

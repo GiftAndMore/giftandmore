@@ -45,6 +45,30 @@ export default async function DashboardLayout({
           >
             Orders
           </Link>
+          <Link
+            href="/dashboard/banners"
+            className="block p-2 hover:bg-gray-700 rounded"
+          >
+            Banners
+          </Link>
+          <Link
+            href="/dashboard/requests"
+            className="block p-2 hover:bg-gray-700 rounded"
+          >
+            Requests
+          </Link>
+          <Link
+            href="/dashboard/support"
+            className="block p-2 hover:bg-gray-700 rounded"
+          >
+            Support
+          </Link>
+          <Link
+            href="/dashboard/users"
+            className="block p-2 hover:bg-gray-700 rounded"
+          >
+            Users
+          </Link>
           <form action="/auth/signout" method="post" className="mt-10">
             <button
               type="submit"
